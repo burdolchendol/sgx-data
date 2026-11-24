@@ -111,8 +111,9 @@ export function parseRows(pageText) {
   let heading = null; // last text-only line, e.g. "Attributable to:"
   for (let i = header.lineIndex + 1; i < lines.length; i++) {
     // EPS printed with its unit beside each figure: "69.4 cents   21.3 cents" (CDL)
-    const centsRow = /\d\s+cents\b.*\d\s+cents\b/i.test(lines[i]);
-    const line = centsRow ? lines[i].replace(/(\d)(\s+cents)\b/gi, (m, d, c) => d + ' '.repeat(c.length)) : lines[i];
+    // (or "15.9¢   23.0¢", Frasers Property)
+    const centsRow = /\d\s+cents\b.*\d\s+cents\b/i.test(lines[i]) || /\d\)?\s?¢.*\d\)?\s?¢/.test(lines[i]);
+    const line = centsRow ? lines[i].replace(/(\d\)?)(\s+cents\b|\s?¢)/gi, (m, d, c) => d + ' '.repeat(c.length)) : lines[i];
     if (!line.trim()) { pendingLabel = ''; continue; }
     const parts = cells(line);
     // drop trailing text cells (side tabs such as "Overview" printed beside the table)

@@ -9,8 +9,12 @@ const MONTHS = { january: 1, february: 2, march: 3, april: 4, may: 5, june: 6, j
 const top = (page, n = 14) => page.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, n).join(' ');
 
 /** Which primary statement a page is, from its heading. Notes and summaries are not statements. */
+// side-tab navigation printed above the title on every page ("Financial & | Sustainability  Corporate |
+// Contents  Overview ..." in Frasers Property's reports): lines made only of such words are skipped
+const NAV = /^(?:(?:financial\s*&|sustainability|corporate|contents|overview|organisational|business|report|governance|additional|information|\d{1,3})(?:\s+|$))+$/i;
+
 export function classifyPage(page) {
-  const head = top(page, 7).replace(/\s+/g, ' ');
+  const head = top(page.split('\n').filter((l) => !NAV.test(l.trim())).join('\n'), 7).replace(/\s+/g, ' ');
   // some PDFs space out heading letters ("C O N S O LI DATED  IN C O M E STATEM ENT"): match without spaces too
   const flat = head.replace(/\s+/g, '').toLowerCase();
   // ("highlights" alone can be a side tab: "Financial & highlights" over Frasers' statements)
@@ -22,7 +26,7 @@ export function classifyPage(page) {
   if (/statements? of\b.{0,40}\bfinancial position|balance sheets?/i.test(head) || /statements?of(\w{0,30})?financialposition|balancesheets?(?!d)/.test(flat)) return 'bs';
   if (/comprehensive income/i.test(head) && !/income statements?|profit or loss/i.test(head.replace(/comprehensive income/ig, ''))) return null;
   if (/comprehensiveincome/.test(flat) && !/incomestatements?|profitorloss/.test(flat.replace(/comprehensiveincome/g, ''))) return null;
-  if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)/.test(flat)) return 'is';
+  if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
   return null;
 }
 
