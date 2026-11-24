@@ -27,7 +27,8 @@ function splitYears(line) {
     const y = Number(start.slice(0, 2) + end) + (Number(end) < Number(start.slice(2)) ? 100 : 0);
     if (y !== Number(start) + 1) return m;
     return String(y).padStart(m.length);
-  }).replace(/(?<![\w/])FY((?:19|20)\d{2})(?![\w/])/g, '  $1').replace(SHORT_FY, (m, start, end) => ((Number(start) + 1) % 100 === Number(end) ? String(2000 + Number(end)).padStart(m.length) : m));
+  // "FY 2015", and "FY 20191,2" with footnote markers (CapitaLand China Trust results announcements)
+  }).replace(/(?<![\w/])FY\s((?:19|20)\d{2})(\d(?:,\d)*)?(?![\w/,])/g, (m, y) => y.padStart(m.length)).replace(/(?<![\w/])FY((?:19|20)\d{2})(?![\w/])/g, '  $1').replace(SHORT_FY, (m, start, end) => ((Number(start) + 1) % 100 === Number(end) ? String(2000 + Number(end)).padStart(m.length) : m));
 }
 
 /**
@@ -40,7 +41,10 @@ export function findHeader(lines) {
   for (let i = 0; i < lines.length; i++) {
     const line = splitYears(lines[i]);
     const norm = line.replace(DATE, '$2').replace(/\b\d{1,2}[/.]\d{1,2}[/.]((?:19|20)\d{2})\b/g, '$1'); // "31/12/2023"
-    if (!YEAR_ROW.test(norm)) continue;
+    // results announcements print a "%" change column after the years ("FY 2015   FY 2014   %")
+    const hasPct = /(^|\s)%(\s|$)/.test(norm);
+    if (!YEAR_ROW.test(hasPct ? norm.replace(/(^|\s)%(?=\s|$)/g, '$1 ') : norm)) continue;
+    const layout = hasPct ? norm.trim().split(/\s+/).filter((t) => t === '%' || /^(19|20)\d{2}(\*+|\(\w\))?$/.test(t)).map((t) => (t === '%' ? '%' : 'y')) : null;
     const years = norm.trim().split(/\s+/).map((t) => t.replace(/(\*+|\(\w\))$/, '')).filter((t) => /^(19|20)\d{2}$/.test(t)).map(Number);
     // units are on the same line ("In $ millions"), just below, or just above the years
     const nonEmpty = (from, step) => {
@@ -66,7 +70,7 @@ export function findHeader(lines) {
     // and EPS notes print "Basic  Diluted" under each year (SIA): the second is the diluted figure
     const split = (sub.match(/\btotal\b/gi) ?? []).length === years.length && /underlying/i.test(sub) && /\bnon-/i.test(sub) && /\btrading\b/i.test(sub) ? 3
       : (sub.match(/\bbasic\s+diluted\b/gi) ?? []).length === years.length && years.length > 1 ? 2 : 1;
-    return { lineIndex: i, years, units, unitsText: near.trim(), colEnds, split };
+    return { lineIndex: i, years, units, unitsText: near.trim(), colEnds, split, ...(layout ? { layout } : {}) };
   }
   return null;
 }
@@ -112,6 +116,8 @@ export function parseRows(pageText) {
   for (let i = header.lineIndex + 1; i < lines.length; i++) {
     // EPS printed with its unit beside each figure: "69.4 cents   21.3 cents" (CDL)
     // (or "15.9¢   23.0¢", Frasers Property)
+    // a "% change" column can say "N.M." (not meaningful): read it as a placeholder so the columns line up
+    if (header.layout) lines[i] = lines[i].replace(/(^|\s)N\.?M\.?(?=\s|$)/gi, (m, sp) => sp + '-'.padEnd(m.length - sp.length));
     const centsRow = /\d\s+cents\b.*\d\s+cents\b/i.test(lines[i]) || /\d\)?\s?¢.*\d\)?\s?¢/.test(lines[i]);
     const line = centsRow ? lines[i].replace(/(\d\)?)(\s+cents\b|\s?¢)/gi, (m, d, c) => d + ' '.repeat(c.length)) : lines[i];
     if (!line.trim()) { pendingLabel = ''; continue; }
@@ -150,6 +156,12 @@ export function parseRows(pageText) {
     // continuation lines: "Weighted average number ... for calculation of" / " diluted earnings per share"
     if (pendingLabel && (label === '' || /^[a-z(]/.test(label) || /\b(of|the|and|to|in|for|from|on)$/i.test(pendingLabel))) label = `${pendingLabel} ${label}`.trim();
     let tokens = placed ?? nums.slice(-k);
+    // drop the "%" change columns: take the year columns of the header's layout
+    if (header.layout && !placed) {
+      const L = header.layout.length;
+      if (nums.length >= L) { const last = nums.slice(-L); tokens = header.layout.map((t, j) => (t === 'y' ? last[j] : null)).filter((t, j) => header.layout[j] === 'y'); }
+      else tokens = nums.slice(0, k);
+    }
     // three columns a year (underlying, non-trading, total): take each year's total;
     // EPS rows print only underlying and total
     if (header.split > 1 && !placed) {
