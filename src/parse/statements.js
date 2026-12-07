@@ -111,7 +111,7 @@ const RULES = [
   { field: 'totalEquity', st: 'bs', re: /^total (equity|deficit|capital deficiency)$/i },
   { field: 'nonControllingInterests', st: 'bs', re: /^(non[-–—]\s?controlling|minority) interests?$/i },
   { field: 'subsidiaryEquityInstruments', st: 'bs', re: /^(other equity instruments|perpetual (capital )?securities) issued by (a )?subsidiar(y|ies)$/i },
-  { field: 'perpetualSecurities', st: 'bs', re: /^perpetual (capital )?securities( holders(['’]? funds)?)?$|^other equity instruments$/i },
+  { field: 'perpetualSecurities', st: 'bs', re: /^perpetual (capital )?securities( holders(['’]? funds)?)?$|^other equity instruments$|^convertible perpetual preferred units( \(.{1,8}\))?( holder['’]?s['’]? funds)?$/i },
   { field: 'cash', st: 'bs', re: /^(cash and (cash equivalents|bank balances|short-term deposits)|bank balances,? (and )?(other liquid funds|deposits and cash|cash)|cash and fixed deposits|bank balances)$/i },
   { field: 'cashAtYearEnd', st: 'cf', re: /^cash and cash equivalents,? at (31 (december|march|june|september)|(the )?end of (the )?(financial )?(year|period))$/i },
   { field: 'goodwill', st: 'bs', re: /^goodwill$/i },
@@ -226,7 +226,7 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
         const nextLabel = (rows[ri + 1]?.label ?? '').replace(/\s+/g, ' ').trim();
         if (row.section && row.section !== section) { section = row.section; }
         const label = row.label.replace(/\s+/g, ' ').trim();
-        if (/^net current (assets|liabilities)/i.test(label)) currentClosed = true;
+        if (/^net current (assets|liabilities)|^total liabilities$|^net assets$|^represented by/i.test(label) || /^represented by/i.test(row.heading ?? '')) currentClosed = true;
         if (/attributable to:?$/i.test(prevLabel) || /^attributable to/i.test(label) || /attributable to/i.test(row.heading ?? '')) afterAttributable = true;
         for (const [c, colIdx] of ci.entries()) {
           if (colIdx === -1) continue;
