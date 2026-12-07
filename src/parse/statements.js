@@ -100,7 +100,7 @@ function groupFirst(page, headerLine) {
 // Field rules: statement, label pattern, and how to combine matches.
 const RULES = [
   { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^total operating income$|^gross revenue$|^revenue from contracts with customers$/i },
-  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders)( of the (company|bank|trust|reit|parent))?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?$/i, after: /attributable to/i },
+  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders)( of the (company|bank|trust|reit|parent))?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
   { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'totalAssets', st: 'bs', re: /^total assets$/i },
@@ -248,7 +248,9 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
           // "Attributable to equity holders" heading opens the section, as at OCBC)
           if (st === 'bs' && label === '' && section === 'equity' && cols[c].values.equity == null && (!cols[c].values.perpetualSecurities || afterAttributable) && /^non[-–—]\s?controlling interests?$|^(other equity instruments|perpetual (capital )?securities) issued by (a )?subsidiar(y|ies)$/i.test(nextLabel)) take(c, 'equity', units(), pi, 'Equity attributable to owners of the Company (subtotal)');
           // footnote markers after the label ("(1)", "(a)"); a dash or bullet before it ("– Ordinary shareholders")
-          const ruleLabel = label.replace(/\s*\((\d{1,2}|[a-z]|note \d+)\)$/i, '').replace(/^[–—•]\s*/, '');
+          // "Convertible Perpetual Preferred" / "Units (“CPPU”) holder’s funds" over two lines (OUE REIT 2019)
+          const joined = /^convertible perpetual preferred$/i.test((row.heading ?? '').trim()) && /^units\b/i.test(label) ? `${row.heading.trim()} ${label}` : label;
+          const ruleLabel = joined.replace(/\s*\((\d{1,2}|[a-z]|note \d+)\)$/i, '').replace(/^[–—•]\s*/, '');
           for (const r of RULES) {
             if (r.st !== st || !r.re.test(ruleLabel)) continue;
             if (r.field === 'netIncome' && !afterAttributable && !/attributable/i.test(label)) continue;
