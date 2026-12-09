@@ -13,8 +13,12 @@ const NOTE_REF = new RegExp(`^${ONE_REF}(\\s*[,&]\\s*${ONE_REF})*$`);
 const isNumToken = (t) => NUM_TOKEN.test(t);
 
 /** Split a layout line into cells: runs of text separated by 2+ spaces. */
+// a whole figure with thousands separators or decimals ("42,600,115", "(1,234)", "3.15"), not a fragment ("93,6")
+const WHOLE_FIGURE = /^\(?[-−]?(\d{1,3}(,\d{3})+|\d+\.\d+)\)?$/;
 export function cells(line) {
-  return line.trim().split(/\s{2,}/).filter(Boolean);
+  // figures set one space apart ("42,600,115 44,316,388") are separate cells
+  return line.trim().split(/\s{2,}/).filter(Boolean)
+    .flatMap((c) => (/\s/.test(c) && c.split(/\s+/).every((t) => WHOLE_FIGURE.test(t)) ? c.split(/\s+/) : [c]));
 }
 
 // financial years printed as "FY2023/24" or "2023/24" read as the year they end in (2024), padded to
@@ -70,6 +74,23 @@ export function findHeader(lines) {
     // and EPS notes print "Basic  Diluted" under each year (SIA): the second is the diluted figure
     const split = (sub.match(/\btotal\b/gi) ?? []).length === years.length && /underlying/i.test(sub) && /\bnon-/i.test(sub) && /\btrading\b/i.test(sub) ? 3
       : (sub.match(/\bbasic\s+diluted\b/gi) ?? []).length === years.length && years.length > 1 ? 2 : 1;
+    // or print each entity's years side by side under its name ("HBT Group  H-REIT Group  Stapled Group",
+    // CDL Hospitality Trusts): blank out the years of the other entities so the stapled group's columns are used
+    const entLine = nonEmpty(i - 1, -1).slice(0, 3).find((l) => /\bstapled group\b/i.test(l));
+    const ents = entLine ? entLine.trim().split(/\s{2,}/) : [];
+    const b = ents.length > 1 && years.length % ents.length === 0 ? years.length / ents.length : 0;
+    const s = ents.findIndex((e) => /\bstapled\b/i.test(e));
+    if (b && s > 0 && years.every((y, j) => y === years[j % b])) years.forEach((_, j, a) => { if (Math.floor(j / b) !== s) a[j] = 0; });
+    // stapled groups print several entities under each year ("Stapled Group  Far East H-REIT  Far East H-BT"):
+    // the first column of each year is the stapled group (Far East Hospitality Trust)
+    const below4 = lines.slice(i + 1, i + 5);
+    const stapled = years.length > 1 && below4.some((l) => (l.match(/\bstapled\b/gi) ?? []).length === years.length);
+    // count entity columns on the units line ("$’000" under each), or on the "Group  H-REIT  H-BT  Group ..." line
+    const unitCols = stapled ? Math.max(0, ...lines.slice(i + 1, i + 7).map((l) => (l.match(/\$\s?['’]?000\b/g) ?? []).length)) : 0;
+    const ent = stapled ? below4.find((l) => (l.match(/\bgroup\b/gi) ?? []).length === years.length) : null;
+    const group = unitCols > years.length ? unitCols / years.length
+      : ent ? ent.trim().split(/\s+/).filter((t) => !/^notes?$/i.test(t)).length / years.length : 0;
+    if (Number.isInteger(group) && group > 1) return { lineIndex: i, years, units, unitsText: near.trim(), colEnds, split, firstOf: group };
     return { lineIndex: i, years, units, unitsText: near.trim(), colEnds, split, ...(layout ? { layout } : {}) };
   }
   return null;
@@ -142,7 +163,11 @@ export function parseRows(pageText) {
     while (labelCells.length > 1 && NOTE_REF.test(labelCells[labelCells.length - 1])) labelCells.pop();
     const nums = used.slice(firstNum);
     let placed = null;
-    if (nums.length < k) {
+    if (header.firstOf) {
+      // a row that doesn't fill every entity column can't be placed safely
+      // (nor one whose figures came out broken into pieces: "1 1 5,546")
+      if (nums.length < header.firstOf * k || nums.length > header.firstOf * k + 1) { pendingLabel = ''; continue; }
+    } else if (nums.length < k) {
       placed = placeByPosition(line, header.colEnds, firstNum > 0 ? used.slice(0, firstNum).join(' ').length : 0);
       if (!placed) {
         // a line such as "Earnings per share ($)   14" (only a note number): keep it as a heading
@@ -155,7 +180,7 @@ export function parseRows(pageText) {
     let label = labelCells.join(' ').replace(/\s+\d{1,3}(\(\w\))?$/, '').trim();
     // continuation lines: "Weighted average number ... for calculation of" / " diluted earnings per share"
     if (pendingLabel && (label === '' || /^[a-z(]/.test(label) || /\b(of|the|and|to|in|for|from|on)$/i.test(pendingLabel))) label = `${pendingLabel} ${label}`.trim();
-    let tokens = placed ?? nums.slice(-k);
+    let tokens = placed ?? (header.firstOf ? header.years.map((_, j) => nums.slice(-header.firstOf * k)[header.firstOf * j]) : nums.slice(-k));
     // drop the "%" change columns: take the year columns of the header's layout
     if (header.layout && !placed) {
       const L = header.layout.length;

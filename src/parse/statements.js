@@ -24,8 +24,9 @@ export function classifyPage(page) {
   // side tabs ("Overview") can land inside a heading that wraps over two lines
   if (/statements?\b.{0,40}\bof cash flows|cash flow statements?/i.test(head) || /statements?of(\w{0,30})?cashflows|cashflowstatement/.test(flat)) return 'cf';
   if (/statements? of\b.{0,40}\bfinancial position|balance sheets?/i.test(head) || /statements?of(\w{0,30})?financialposition|balancesheets?(?!d)/.test(flat)) return 'bs';
-  if (/comprehensive income/i.test(head) && !/income statements?|profit or loss/i.test(head.replace(/comprehensive income/ig, ''))) return null;
-  if (/comprehensiveincome/.test(flat) && !/incomestatements?|profitorloss/.test(flat.replace(/comprehensiveincome/g, ''))) return null;
+  // (a stapled group titles its page "Statements of Total Return of ... H-REIT / Statement of Comprehensive Income of ... H-BT")
+  if (/comprehensive income/i.test(head) && !/income statements?|profit or loss|statements? of total return/i.test(head.replace(/comprehensive income/ig, ''))) return null;
+  if (/comprehensiveincome/.test(flat) && !/incomestatements?|profitorloss|statements?oftotalreturn/.test(flat.replace(/comprehensiveincome/g, ''))) return null;
   if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
   return null;
 }
@@ -100,7 +101,7 @@ function groupFirst(page, headerLine) {
 // Field rules: statement, label pattern, and how to combine matches.
 const RULES = [
   { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^total operating income$|^gross revenue$|^revenue from contracts with customers$/i },
-  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders)( of the (company|bank|trust|reit|parent))?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
+  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
   { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'totalAssets', st: 'bs', re: /^total assets$/i },
@@ -108,6 +109,9 @@ const RULES = [
   { field: 'currentAssets', st: 'bs', re: /^(total )?current assets$/i },
   { field: 'currentLiabilities', st: 'bs', re: /^(total )?current liabilities$/i, abs: true },
   { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank))?$|^(total )?shareholders['’]? funds$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
+  // preferred over "Unitholders' funds", which can be one line above a hedging reserve (Mapletree Industrial 2010),
+  // unless perpetual securities are part of it (Mapletree Industrial 2022)
+  { field: 'netAssetsToUnitholders', st: 'bs', re: /^net assets attributable to unitholders( of [\w&'’., -]+)?$/i },
   { field: 'totalEquity', st: 'bs', re: /^total (equity|deficit|capital deficiency)$/i },
   { field: 'nonControllingInterests', st: 'bs', re: /^(non[-–—]\s?controlling|minority) interests?$/i },
   { field: 'subsidiaryEquityInstruments', st: 'bs', re: /^(other equity instruments|perpetual (capital )?securities) issued by (a )?subsidiar(y|ies)$/i },
@@ -151,7 +155,10 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
     const groups = [];
     for (const i of idx) {
       const last = groups.at(-1);
-      if (last && i === last.at(-1) + 1) last.push(i); else groups.push([i]);
+      // the entity's own statement right after the consolidated one ("Statement of financial position of
+      // Hutchison Port Holdings Trust") is not part of it
+      const own = last && /consolidated/i.test(top(pages[last[0]], 7)) && !/consolidated/i.test(top(pages[i], 7));
+      if (last && i === last.at(-1) + 1 && !own) last.push(i); else groups.push([i]);
     }
     return groups;
   };
@@ -250,7 +257,7 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
           // footnote markers after the label ("(1)", "(a)"); a dash or bullet before it ("– Ordinary shareholders")
           // "Convertible Perpetual Preferred" / "Units (“CPPU”) holder’s funds" over two lines (OUE REIT 2019)
           const joined = /^convertible perpetual preferred$/i.test((row.heading ?? '').trim()) && /^units\b/i.test(label) ? `${row.heading.trim()} ${label}` : label;
-          const ruleLabel = joined.replace(/\s*\((\d{1,2}|[a-z]|note \d+)\)$/i, '').replace(/^[–—•]\s*/, '');
+          const ruleLabel = joined.replace(/\s*\((\d{1,2}|[a-z]|note \d+)\)$/i, '').replace(/^[–—•]\s*/, '').replace(/^allocated as:\s*/i, '');
           for (const r of RULES) {
             if (r.st !== st || !r.re.test(ruleLabel)) continue;
             if (r.field === 'netIncome' && !afterAttributable && !/attributable/i.test(label)) continue;
@@ -293,6 +300,8 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
   // liabilities, but the segment note does. Used only when total assets minus total liabilities there
   // equals the balance sheet's total equity.
   const segment = scales.size === 1 ? segmentTotals(pages, [fy, fy - 1]) : null;
+  // a non-controlling interests line that could not be read still means total equity isn't the owners' equity
+  const nciPrinted = runs.bs.some((i) => /^\s*(non[-–—]\s?controlling|minority) interests?\b/im.test(pages[i]));
   const extractions = cols.map((col) => {
     const v = col.values;
     // diluted EPS, else basic (AGENTS.md)
@@ -319,7 +328,9 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
       }
     }
     // no non-controlling interests line: all equity belongs to the owners, so total equity is the figure
-    if (v.equity == null && v.totalEquity != null && !('nonControllingInterests' in v) && !('perpetualSecurities' in v)) { v.equity = v.totalEquity; col.src.equity = col.src.totalEquity; }
+    if (v.equity == null && v.totalEquity != null && !('nonControllingInterests' in v) && !('perpetualSecurities' in v) && !nciPrinted) { v.equity = v.totalEquity; col.src.equity = col.src.totalEquity; }
+    if (v.netAssetsToUnitholders != null && !('perpetualSecurities' in v)) { v.equity = v.netAssetsToUnitholders; col.src.equity = col.src.netAssetsToUnitholders; }
+    delete v.netAssetsToUnitholders; delete col.src.netAssetsToUnitholders;
     delete v.totalEquity; delete col.src.totalEquity;
     // a single "intangible assets" line with no separate goodwill line is the combined figure
     if (v.intangibles != null && v.goodwill == null && /^intangible assets$/i.test(col.src.intangibles?.label ?? '')) {
