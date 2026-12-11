@@ -181,6 +181,10 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
       const p = pages[next];
       if (classifyPage(p) || isCombinedIncomeStatement(p) || /notes to the|statements? of changes in equity/i.test(top(p, 7))) break;
       if (findHeader(p.split('\n'))?.years.join() !== years) break;
+      // the company's own statement on the next page, headed "Company" alone (Pan-United 2019)
+      const lines8 = (j) => pages[j].split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
+      if (lines8(run[0]).some((l) => /^(the )?group\b/i.test(l)) && lines8(next).some((l) => /^(the )?company$/i.test(l))
+        && !lines8(next).some((l) => /^(the )?group\b/i.test(l))) break;
       const { rows } = parseRows(p);
       if (rows.some((r) => /^balance at\b/i.test(r.label)) || !rows.some((r) => MORE[k].test(r.label.replace(/\s+/g, ' ').trim()))) break;
       run.push(next);

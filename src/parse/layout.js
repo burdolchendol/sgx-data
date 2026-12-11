@@ -17,7 +17,8 @@ const isNumToken = (t) => NUM_TOKEN.test(t);
 const WHOLE_FIGURE = /^\(?[-−]?(\d{1,3}(,\d{3})+|\d+\.\d+)\)?$/;
 export function cells(line) {
   // figures set one space apart ("42,600,115 44,316,388") are separate cells
-  return line.trim().split(/\s{2,}/).filter(Boolean)
+  // a footnote marker one space after a figure ("477,493 (1)", Delfi 2023) is not part of it
+  return line.trim().split(/\s{2,}/).filter(Boolean).map((c) => c.replace(/^(\(?[-−]?\d[\d,.]*\)?) \(\d\)$/, '$1'))
     .flatMap((c) => (/\s/.test(c) && c.split(/\s+/).every((t) => WHOLE_FIGURE.test(t)) ? c.split(/\s+/) : [c]));
 }
 
@@ -27,7 +28,8 @@ const SPLIT_YEAR = /(?<![\w/])(FY)?((?:19|20)\d{2})[/–-](\d{2})(?![\w/])/g;
 // and "FY23/24" (Mapletree Industrial Trust) as 2024
 const SHORT_FY = /(?<![\w/])FY(\d{2})[/–-](\d{2})(?![\w/])/g;
 function splitYears(line) {
-  return line.replace(SPLIT_YEAR, (m, fy, start, end) => {
+  // a stray bracket after a year ("2025)       2024", Pan-United 2025)
+  return line.replace(/(?<![(\w])((?:19|20)\d{2})\)(?=\s|$)/g, '$1 ').replace(SPLIT_YEAR, (m, fy, start, end) => {
     const y = Number(start.slice(0, 2) + end) + (Number(end) < Number(start.slice(2)) ? 100 : 0);
     if (y !== Number(start) + 1) return m;
     return String(y).padStart(m.length);
