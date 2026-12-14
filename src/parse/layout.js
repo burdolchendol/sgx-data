@@ -18,7 +18,8 @@ const WHOLE_FIGURE = /^\(?[-−]?(\d{1,3}(,\d{3})+|\d+\.\d+)\)?$/;
 export function cells(line) {
   // figures set one space apart ("42,600,115 44,316,388") are separate cells
   // a footnote marker one space after a figure ("477,493 (1)", Delfi 2023) is not part of it
-  return line.trim().split(/\s{2,}/).filter(Boolean).map((c) => c.replace(/^(\(?[-−]?\d[\d,.]*\)?) \(\d\)$/, '$1'))
+  // and a dollar sign before a per-share figure ("$1.26", Great Eastern 2025) is not either
+  return line.trim().split(/\s{2,}/).filter(Boolean).map((c) => c.replace(/^(\(?[-−]?\d[\d,.]*\)?) \(\d\)$/, '$1').replace(/^(\(?[-−]?)\$(?=\d[\d,]*\.\d+\)?$)/, '$1'))
     .flatMap((c) => (/\s/.test(c) && c.split(/\s+/).every((t) => WHOLE_FIGURE.test(t)) ? c.split(/\s+/) : [c]));
 }
 

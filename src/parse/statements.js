@@ -39,7 +39,7 @@ export function isCombinedIncomeStatement(page) {
   const head = top(page, 7).replace(/\s+/g, ' ');
   if (/notes to the|summary|five-year|ten-year|highlights/i.test(head)) return false;
   if (!/statements? of\b.{0,40}\bcomprehensive income/i.test(head) && !/statements?of(\w{0,30})?comprehensiveincome/.test(head.replace(/\s+/g, '').toLowerCase())) return false;
-  return /revenue|total income/i.test(page) && /(profit|loss)[^\n]{0,40}before (income )?tax/i.test(page);
+  return /revenue|total income|net interest income/i.test(page) && /(profit|loss)[^\n]{0,40}before (income )?tax/i.test(page);
 }
 
 /** "For the financial year ended 31 March 2026" / "As at 31 December 2024" -> "2026-03-31". */
@@ -55,7 +55,12 @@ export function periodEndFrom(page) {
   }
   if (!m) {
     // US order: "As at December 31, 2023" (Sembcorp)
-    const u = head.match(/(?:year ended|as at|as of|\bat)\s+([A-Za-z]+)\s+(\d{1,2}),?\s+((?:19|20)\d{2})/i);
+    let u = head.match(/(?:year ended|as at|as of|\bat)\s+([A-Za-z]+)\s+(\d{1,2}),?\s+((?:19|20)\d{2})/i);
+    if (!u || !MONTHS[u[1].toLowerCase()]) {
+      // a bare US-order date under the title: "December 31, 2021" (Yanlord)
+      const bu = page.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8).join('\n').match(/^([A-Za-z]+)\s+(\d{1,2}),\s*((?:19|20)\d{2})$/m);
+      if (bu && MONTHS[bu[1].toLowerCase()]) u = bu;
+    }
     if (!u || !MONTHS[u[1].toLowerCase()]) {
       // "Year ended 30 September" over the year columns (ThaiBev): the latest column's year
       const d = head.match(/(?:year ended|as at|as of)\s+(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]+)\b/i);
@@ -100,18 +105,18 @@ function groupFirst(page, headerLine) {
 
 // Field rules: statement, label pattern, and how to combine matches.
 const RULES = [
-  { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^total operating income$|^gross revenue$|^revenue from contracts with customers$|^(gross |total )?property income$/i },
-  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders|stapled securityholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
+  { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^income before operating expenses$|^total operating income$|^gross revenue$|^revenue from contracts with customers$|^(gross |total )?property income$/i },
+  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|equity shareholders|ordinary shareholders|unitholders|stapled securityholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$|^profit for the (financial )?year\s*\/\s*comprehensive income attributable to (owners|equity holders|shareholders) of the company$/i, after: /attributable to/i },
   // a REIT's total return, or a company's profit for the year, when nothing is attributed to anyone else
   // (Parkway Life, Frasers Centrepoint, Food Empire, Bukit Sembawang)
   { field: 'totalReturn', st: 'is', re: /^total return(\s*\/\s*\(loss\))? (for the (financial )?(year|period)|after (income )?tax)( after income tax)?( before distribution)?$|^(net )?profit(\s*\/\s*\(loss\))? for the (financial )?year(,? net of tax)?( representing total comprehensive income for the year)?$/i },
-  { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit)( attributable to (owners|equity holders|shareholders) of the (company|parent))?)?(\s*\(([^)]*)\))?$/i, cents: true },
+  { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit)( attributable to (owners|equity holders|shareholders|ordinary shareholders) of the (company|parent))?)?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'totalAssets', st: 'bs', re: /^total assets$/i },
   { field: 'totalLiabilities', st: 'bs', re: /^total liabilities$/i },
   { field: 'currentAssets', st: 'bs', re: /^(total )?current assets$/i },
   { field: 'currentLiabilities', st: 'bs', re: /^(total )?current liabilities$/i, abs: true },
-  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank|parent|group))?$|^(total )?shareholders['’]? funds$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
+  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank|parent|group))?$|^(total )?shareholders['’]? funds$|^shareholders['’]? equity$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
   // preferred over "Unitholders' funds", which can be one line above a hedging reserve (Mapletree Industrial 2010),
   // unless perpetual securities are part of it (Mapletree Industrial 2022)
   { field: 'netAssetsToUnitholders', st: 'bs', re: /^net assets attributable to unitholders( of [\w&'’., -]+)?$/i },
