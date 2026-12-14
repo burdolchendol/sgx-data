@@ -100,15 +100,18 @@ function groupFirst(page, headerLine) {
 
 // Field rules: statement, label pattern, and how to combine matches.
 const RULES = [
-  { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^total operating income$|^gross revenue$|^revenue from contracts with customers$/i },
-  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
-  { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
+  { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^total operating income$|^gross revenue$|^revenue from contracts with customers$|^(gross |total )?property income$/i },
+  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|ordinary shareholders|unitholders|stapled securityholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$/i, after: /attributable to/i },
+  // a REIT's total return, or a company's profit for the year, when nothing is attributed to anyone else
+  // (Parkway Life, Frasers Centrepoint, Food Empire, Bukit Sembawang)
+  { field: 'totalReturn', st: 'is', re: /^total return(\s*\/\s*\(loss\))? (for the (financial )?(year|period)|after (income )?tax)( after income tax)?( before distribution)?$|^(net )?profit(\s*\/\s*\(loss\))? for the (financial )?year(,? net of tax)?( representing total comprehensive income for the year)?$/i },
+  { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit)( attributable to (owners|equity holders|shareholders) of the (company|parent))?)?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
   { field: 'totalAssets', st: 'bs', re: /^total assets$/i },
   { field: 'totalLiabilities', st: 'bs', re: /^total liabilities$/i },
   { field: 'currentAssets', st: 'bs', re: /^(total )?current assets$/i },
   { field: 'currentLiabilities', st: 'bs', re: /^(total )?current liabilities$/i, abs: true },
-  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank))?$|^(total )?shareholders['’]? funds$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
+  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank|parent|group))?$|^(total )?shareholders['’]? funds$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
   // preferred over "Unitholders' funds", which can be one line above a hedging reserve (Mapletree Industrial 2010),
   // unless perpetual securities are part of it (Mapletree Industrial 2022)
   { field: 'netAssetsToUnitholders', st: 'bs', re: /^net assets attributable to unitholders( of [\w&'’., -]+)?$/i },
@@ -120,7 +123,7 @@ const RULES = [
   { field: 'cashAtYearEnd', st: 'cf', re: /^cash and cash equivalents,? at (31 (december|march|june|september)|(the )?end of (the )?(financial )?(year|period))$/i },
   { field: 'goodwill', st: 'bs', re: /^goodwill$/i },
   { field: 'intangibles', st: 'bs', re: /^(other )?intangible assets( excluding goodwill)?$/i, combined: true },
-  { field: 'operatingCashFlow', st: 'cf', re: /^net cash (flows? )?(from|generated from|inflows? from|provided by|used in|(from|generated from|provided by|inflow from)\s*\/\s*\(?used in\)?|\(?used in\)?\s*\/\s*(generated from|from|provided by))( from)? operating activities$|^cash flows? (from|generated from|\(?used in\)?) operating activities$/i },
+  { field: 'operatingCashFlow', st: 'cf', re: /^net cash (flows? )?(from|generated from|inflows? from|provided by|used in|(from|generated from|provided by|inflow from)\s*\/\s*\(?used in\)?|\(?used in\)?\s*\/\s*(generated from|from|provided by))( from)? operating activities( carried forward)?$|^cash flows? (from|generated from|\(?used in\)?) operating activities$/i },
   { field: 'capex', st: 'cf', re: /^capital expenditure$|^(payments? for |purchases? of |acquisitions? of |additions? to |payments? for (the )?(purchase|acquisition) of )(property, plant (and|&) equipment|property and equipment|properties and other fixed assets|fixed assets|tangible assets|vehicles, premises and equipment)( and (software|intangible assets))?$/i, abs: true },
   { field: 'dividendsPaid', st: 'cf', re: /^(final |interim |special )?(one-tier tax[- ]exempt )?dividends? paid (to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank))?|on ordinary shares|by the company)(,? net of scrip dividends?)?$|^dividends paid$|^distributions? paid to unitholders$|^distributions to unitholders$/i, sum: true, abs: true },
 ];
@@ -150,7 +153,7 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
   // a key line (highlights and review pages often have the first two). The income statement is the
   // first usable run; the balance sheet and cash-flow runs are the usable ones closest after it,
   // since the primary statements are printed together.
-  const KEY = { is: /revenue|total (operating )?income|profit before (income )?tax/i, bs: /^(total (assets|liabilities|equity)|net assets|net current (assets|liabilities)|shareholders['’] funds)$/i, cf: /operating activities/i };
+  const KEY = { is: /revenue|total (operating )?income|profit before (income )?tax|^total return.*before (income )?tax/i, bs: /^(total (assets|liabilities|equity)|net assets|net current (assets|liabilities)|shareholders['’] funds)$/i, cf: /operating activities/i };
   const groupsOf = (idx) => {
     const groups = [];
     for (const i of idx) {
@@ -272,7 +275,7 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
               const ctx = `${label} ${row.heading ?? ''}`;
               // or a units line over the EPS block: "US¢  US¢" (Jardine C&C)
               const above = pages[pi].split('\n').slice(Math.max(0, row.line - 6), row.line).join(' ');
-              if (row.cents || /cents/i.test(ctx) || (/(^|\s)(US|S)?¢(\s|$)/.test(above) && !/\$/.test(ctx))) v = centsToUnits(raw);
+              if (row.cents || /cents|\(sen\)/i.test(ctx) || (/(^|\s)(US|S)?¢(\s|$)/.test(above) && !/\$/.test(ctx))) v = centsToUnits(raw);
               else if (/\((S?\$|US\$|SGD|USD|RM|RMB|HK\$)\)|dollars?/i.test(ctx) || /(^|\s)(US|S|HK)?\$(\s|$)/.test(above)) v = raw;
               else continue; // unknown unit: leave blank
             } else v = toUnits(raw, scale);
@@ -305,6 +308,9 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
   // equals the balance sheet's total equity.
   const segment = scales.size === 1 ? segmentTotals(pages, [fy, fy - 1]) : null;
   // a non-controlling interests line that could not be read still means total equity isn't the owners' equity
+  // ... used as net profit only when the statement attributes it to no one (no "attributable to:" line,
+  // no non-controlling interests) and there are no perpetual securities holders to share it
+  const attributedIs = runs.is.some((i) => /attributable to:?\s*$|^\s*(non[-–—]\s?controlling|minority) interests?\b/im.test(pages[i]));
   const nciPrinted = runs.bs.some((i) => /^\s*(non[-–—]\s?controlling|minority) interests?\b/im.test(pages[i]));
   const extractions = cols.map((col) => {
     const v = col.values;
@@ -333,6 +339,8 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
     }
     // no non-controlling interests line: all equity belongs to the owners, so total equity is the figure
     if (v.equity == null && v.totalEquity != null && !('nonControllingInterests' in v) && !('perpetualSecurities' in v) && !nciPrinted) { v.equity = v.totalEquity; col.src.equity = col.src.totalEquity; }
+    if (v.netIncome == null && v.totalReturn != null && !attributedIs && !nciPrinted && !('perpetualSecurities' in v) && !('nonControllingInterests' in v)) { v.netIncome = v.totalReturn; col.src.netIncome = col.src.totalReturn; }
+    delete v.totalReturn; delete col.src.totalReturn;
     if (v.netAssetsToUnitholders != null && !('perpetualSecurities' in v)) { v.equity = v.netAssetsToUnitholders; col.src.equity = col.src.netAssetsToUnitholders; }
     delete v.netAssetsToUnitholders; delete col.src.netAssetsToUnitholders;
     delete v.totalEquity; delete col.src.totalEquity;
