@@ -23,11 +23,11 @@ export function classifyPage(page) {
   if (/\bmanage(ment|r)\b[\w\s.()-]{0,40}\bpte\.?\s*l(td|imited)\b/i.test(head)) return null;
   // side tabs ("Overview") can land inside a heading that wraps over two lines
   if (/statements?\b.{0,40}\bof cash flows|cash flow statements?/i.test(head) || /statements?of(\w{0,30})?cashflows|cashflowstatement/.test(flat)) return 'cf';
-  if (/statements? of\b.{0,40}\bfinancial position|balance sheets?/i.test(head) || /statements?of(\w{0,30})?financialposition|balancesheets?(?!d)/.test(flat)) return 'bs';
+  if (/statements? of\b.{0,40}\bfinancial (as at [\w ,]{1,30})?position|balance sheets?/i.test(head) || /statements?of(\w{0,30})?financialposition|balancesheets?(?!d)/.test(flat)) return 'bs';
   // (a stapled group titles its page "Statements of Total Return of ... H-REIT / Statement of Comprehensive Income of ... H-BT")
   if (/comprehensive income/i.test(head) && !/income statements?|profit or loss|statements? of total return/i.test(head.replace(/comprehensive income/ig, ''))) return null;
   if (/comprehensiveincome/.test(flat) && !/incomestatements?|profitorloss|statements?oftotalreturn/.test(flat.replace(/comprehensiveincome/g, ''))) return null;
-  if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b|\bconsolidated profit or loss (for the|year ended)/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
+  if (/income statements?|statements? of profit (or|and) loss|profit (or|and|&) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b|\bconsolidated profit or loss (for the|year ended)/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and|&)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
   return null;
 }
 
@@ -39,7 +39,7 @@ export function isCombinedIncomeStatement(page) {
   const head = top(page, 7).replace(/\s+/g, ' ');
   if (/notes to the|summary|five-year|ten-year|highlights/i.test(head)) return false;
   if (!/statements? of\b.{0,40}\bcomprehensive income/i.test(head) && !/statements?of(\w{0,30})?comprehensiveincome/.test(head.replace(/\s+/g, '').toLowerCase())) return false;
-  return /revenue|total income|net interest income/i.test(page) && /(profit|loss)[^\n]{0,40}before (income )?tax/i.test(page);
+  return /revenue|total income|net interest income/i.test(page) && /(profit|loss|net income)[^\n]{0,40}before (income )?tax/i.test(page);
 }
 
 /** "For the financial year ended 31 March 2026" / "As at 31 December 2024" -> "2026-03-31". */
@@ -106,17 +106,17 @@ function groupFirst(page, headerLine) {
 // Field rules: statement, label pattern, and how to combine matches.
 const RULES = [
   { field: 'revenue', st: 'is', re: /^(total )?(operating )?revenue$|^turnover$|^sales$|^total income$|^income before operating expenses$|^total operating income$|^gross revenue$|^revenue from contracts with customers$|^(gross |total )?property income$/i },
-  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|equity shareholders|ordinary shareholders|unitholders|stapled securityholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$|^profit for the (financial )?year\s*\/\s*comprehensive income attributable to (owners|equity holders|shareholders) of the company$/i, after: /attributable to/i },
+  { field: 'netIncome', st: 'is', re: /^((net )?(profit|loss|income|profit\s*\/\s*\(loss\)|\(loss\)\s*\/\s*profit)( for the (year|period))?,?)?\s*(attributable to:?\s*)?(owners|shareholders|equity holders|equity shareholders|ordinary shareholders|unitholders|stapled securityholders)( of the (company|bank|trust|reit|parent)| of [\w&'’., -]{1,40} trust)?$|^(total return (for the (year|period) )?(attributable to:?\s*)?)?unitholders( of [\w&'’., -]+)?( and cppu holders?)?$|^profit for the (financial )?year\s*\/\s*comprehensive income attributable to (owners|equity holders|shareholders) of the company$/i, after: /attributable to/i },
   // a REIT's total return, or a company's profit for the year, when nothing is attributed to anyone else
   // (Parkway Life, Frasers Centrepoint, Food Empire, Bukit Sembawang)
   { field: 'totalReturn', st: 'is', re: /^total return(\s*\/\s*\(loss\))? (for the (financial )?(year|period)|after (income )?tax)( after income tax)?( before distribution)?$|^(net )?profit(\s*\/\s*\(loss\))? for the (financial )?year(,? net of tax)?( representing total comprehensive income for the year)?$/i },
   { field: 'epsDilutedCents', st: 'is', re: /^[-–]?\s*(basic and )?diluted( earnings per (ordinary )?(share|unit)( attributable to (owners|equity holders|shareholders|ordinary shareholders) of the (company|parent))?)?(\s*\(([^)]*)\))?$/i, cents: true },
-  { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$/i, cents: true },
+  { field: 'epsBasicCents', st: 'is', re: /^[-–]?\s*basic( earnings per (ordinary )?(share|unit))?(\s*\(([^)]*)\))?$|^earnings(\s*\/\s*\(loss\))? per unit attributable to unitholders of [\w&'’., -]{1,40} trust$/i, cents: true },
   { field: 'totalAssets', st: 'bs', re: /^total assets$/i },
   { field: 'totalLiabilities', st: 'bs', re: /^total liabilities$/i },
   { field: 'currentAssets', st: 'bs', re: /^(total )?current assets$/i },
   { field: 'currentLiabilities', st: 'bs', re: /^(total )?current liabilities$/i, abs: true },
-  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank|parent|group))?$|^(total )?shareholders['’]? funds$|^shareholders['’]? equity$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
+  { field: 'equity', st: 'bs', re: /^(total )?equity attributable to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank|parent|group))?$|^(total )?shareholders['’]? funds?$|^shareholders['’]? equity$|^share capital (&|and) reserves$|^(total )?unitholders['’]? funds$/i },
   // preferred over "Unitholders' funds", which can be one line above a hedging reserve (Mapletree Industrial 2010),
   // unless perpetual securities are part of it (Mapletree Industrial 2022)
   { field: 'netAssetsToUnitholders', st: 'bs', re: /^net assets attributable to unitholders( of [\w&'’., -]+)?$/i },
@@ -125,7 +125,7 @@ const RULES = [
   { field: 'subsidiaryEquityInstruments', st: 'bs', re: /^(other equity instruments|perpetual (capital )?securities) issued by (a )?subsidiar(y|ies)$/i },
   { field: 'perpetualSecurities', st: 'bs', re: /^perpetual (capital )?securities( holders(['’]? funds)?)?$|^other equity instruments$|^convertible perpetual preferred units( \(.{1,8}\))?( holder['’]?s['’]? funds)?$/i },
   { field: 'cash', st: 'bs', re: /^(cash and (cash equivalents|bank balances|short-term deposits)|bank balances,? (and )?(other liquid funds|deposits and cash|cash)|cash and fixed deposits|bank balances)$/i },
-  { field: 'cashAtYearEnd', st: 'cf', re: /^cash and cash equivalents,? at (31 (december|march|june|september)|(the )?end of (the )?(financial )?(year|period))$/i },
+  { field: 'cashAtYearEnd', st: 'cf', re: /^cash and cash equivalents,? at (31(st)? (december|march|june|september)|(the )?end of (the )?(financial )?(year|period))$/i },
   { field: 'goodwill', st: 'bs', re: /^goodwill$/i },
   { field: 'intangibles', st: 'bs', re: /^(other )?intangible assets( excluding goodwill)?$/i, combined: true },
   { field: 'operatingCashFlow', st: 'cf', re: /^net cash (flows? )?(from|generated from|inflows? from|provided by|used in|(from|generated from|provided by|inflow from)\s*\/\s*\(?used in\)?|\(?used in\)?\s*\/\s*(generated from|from|provided by))( from| by)? operating activities( carried forward)?$|^cash flows? (from|generated from|\(?used in\)?) operating activities$/i },

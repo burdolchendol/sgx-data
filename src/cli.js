@@ -68,6 +68,11 @@ async function readReport(urls, ticker) {
     const halves = await read(true);
     const missing = (x) => x.notes.filter((n) => /^no (is|bs|cf) page found$/.test(n)).length;
     if (missing(halves) < missing(r)) r = halves;
+    // and the reverse: mostly landscape sheets that are single wide pages (Kimly 2021, 2023)
+    if (missing(r)) {
+      const whole = await read(false);
+      if (missing(whole) < missing(r)) r = whole;
+    }
   }
   const { pages, refs, extractions, notes } = r;
   const fy = extractions[0] ? Number(extractions[0].periodEnd.slice(0, 4)) : null;

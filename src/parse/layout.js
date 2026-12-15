@@ -110,7 +110,8 @@ function placeByPosition(line, colEnds, labelLen) {
   const tol = Math.min(8, ...gaps.map((g) => g / 2));
   const out = colEnds.map(() => null);
   let found = 0;
-  for (const m of line.matchAll(/\S+/g)) {
+  // ("$1.66": a dollar sign before a per-share figure, Great Eastern; a space keeps the positions)
+  for (const m of line.replace(/(?<=^|[\s(])\$(?=\d[\d,]*\.\d+\)?(\s|$))/g, ' ').matchAll(/\S+/g)) {
     const t = m[0];
     if (!NUM_TOKEN.test(t) || m.index < labelLen) continue;
     const end = m.index + t.length;
@@ -180,7 +181,7 @@ export function parseRows(pageText) {
         continue;
       }
     }
-    let label = labelCells.join(' ').replace(/\s+\d{1,3}(\(\w\))?$/, '').trim();
+    let label = labelCells.join(' ').replace(/\s+\d{1,3}( ?\(\w\))?$/, '').trim();
     // continuation lines: "Weighted average number ... for calculation of" / " diluted earnings per share"
     if (pendingLabel && (label === '' || /^[a-z(]/.test(label) || /\b(of|the|and|to|in|for|from|on)$/i.test(pendingLabel))) label = `${pendingLabel} ${label}`.trim();
     let tokens = placed ?? (header.firstOf ? header.years.map((_, j) => nums.slice(-header.firstOf * k)[header.firstOf * j]) : nums.slice(-k));
