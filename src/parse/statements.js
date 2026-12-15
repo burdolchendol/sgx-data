@@ -27,7 +27,7 @@ export function classifyPage(page) {
   // (a stapled group titles its page "Statements of Total Return of ... H-REIT / Statement of Comprehensive Income of ... H-BT")
   if (/comprehensive income/i.test(head) && !/income statements?|profit or loss|statements? of total return/i.test(head.replace(/comprehensive income/ig, ''))) return null;
   if (/comprehensiveincome/.test(flat) && !/incomestatements?|profitorloss|statements?oftotalreturn/.test(flat.replace(/comprehensiveincome/g, ''))) return null;
-  if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
+  if (/income statements?|statements? of profit (or|and) loss|profit (or|and) loss (account|statement)|statements? of total return|statements? of income\b(?! and comprehensive)|^(consolidated )?profit statements?\b|\bconsolidated profit\b.{0,20}\bstatements?\b|\bconsolidated profit or loss (for the|year ended)/i.test(head) || /incomestatements?|statements?ofprofit(or|and)loss|profit(or|and)loss(account|statement)|statements?oftotalreturn|statements?ofincome(?!andcomprehensive)|consolidatedprofitstatements?/.test(flat)) return 'is';
   return null;
 }
 
@@ -128,7 +128,7 @@ const RULES = [
   { field: 'cashAtYearEnd', st: 'cf', re: /^cash and cash equivalents,? at (31 (december|march|june|september)|(the )?end of (the )?(financial )?(year|period))$/i },
   { field: 'goodwill', st: 'bs', re: /^goodwill$/i },
   { field: 'intangibles', st: 'bs', re: /^(other )?intangible assets( excluding goodwill)?$/i, combined: true },
-  { field: 'operatingCashFlow', st: 'cf', re: /^net cash (flows? )?(from|generated from|inflows? from|provided by|used in|(from|generated from|provided by|inflow from)\s*\/\s*\(?used in\)?|\(?used in\)?\s*\/\s*(generated from|from|provided by))( from)? operating activities( carried forward)?$|^cash flows? (from|generated from|\(?used in\)?) operating activities$/i },
+  { field: 'operatingCashFlow', st: 'cf', re: /^net cash (flows? )?(from|generated from|inflows? from|provided by|used in|(from|generated from|provided by|inflow from)\s*\/\s*\(?used in\)?|\(?used in\)?\s*\/\s*(generated from|from|provided by))( from| by)? operating activities( carried forward)?$|^cash flows? (from|generated from|\(?used in\)?) operating activities$/i },
   { field: 'capex', st: 'cf', re: /^capital expenditure$|^(payments? for |purchases? of |acquisitions? of |additions? to |payments? for (the )?(purchase|acquisition) of )(property, plant (and|&) equipment|property and equipment|properties and other fixed assets|fixed assets|tangible assets|vehicles, premises and equipment)( and (software|intangible assets))?$/i, abs: true },
   { field: 'dividendsPaid', st: 'cf', re: /^(final |interim |special )?(one-tier tax[- ]exempt )?dividends? paid (to (owners|shareholders|equity holders|ordinary shareholders)( of the (company|bank))?|on ordinary shares|by the company)(,? net of scrip dividends?)?$|^dividends paid$|^distributions? paid to unitholders$|^distributions to unitholders$/i, sum: true, abs: true },
 ];
@@ -159,20 +159,26 @@ export function extractStatements(pages, { url, pageRef = (i) => ({ url, page: i
   // first usable run; the balance sheet and cash-flow runs are the usable ones closest after it,
   // since the primary statements are printed together.
   const KEY = { is: /revenue|total (operating )?income|profit before (income )?tax|^total return.*before (income )?tax/i, bs: /^(total (assets|liabilities|equity)|net assets|net current (assets|liabilities)|shareholders['’] funds)$/i, cf: /operating activities/i };
-  const groupsOf = (idx) => {
+  const ok = (k, g) => periodEndFrom(pages[g[0]])
+    && findHeader(pages[g[0]].split('\n'))?.units.scale
+    && g.some((i) => parseRows(pages[i]).rows.some((r) => KEY[k].test(r.label)));
+  const groupsOf = (idx, k) => {
     const groups = [];
     for (const i of idx) {
       const last = groups.at(-1);
       // the entity's own statement right after the consolidated one ("Statement of financial position of
       // Hutchison Port Holdings Trust") is not part of it
       const own = last && /consolidated/i.test(top(pages[last[0]], 7)) && !/consolidated/i.test(top(pages[i], 7));
-      if (last && i === last.at(-1) + 1 && !own) last.push(i); else groups.push([i]);
+      // and "Balance Sheets - Company" after "Balance Sheets - Group" (Yangzijiang Shipbuilding 2025),
+      // unless the group page alone can't be read (Great Eastern 2009)
+      const head8 = (j) => pages[j].split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 8);
+      const companyOnly = last && head8(last[0]).some((l) => /\bgroup\b/i.test(l)) && head8(i).some((l) => /\bcompany\b/i.test(l))
+        && !head8(i).some((l) => /\bgroup\b/i.test(l)) && ok(k, last);
+      if (last && i === last.at(-1) + 1 && !own && !companyOnly) last.push(i); else groups.push([i]);
     }
     return groups;
   };
-  const usable = (k) => groupsOf(found[k]).filter((g) => periodEndFrom(pages[g[0]])
-    && findHeader(pages[g[0]].split('\n'))?.units.scale
-    && g.some((i) => parseRows(pages[i]).rows.some((r) => KEY[k].test(r.label))));
+  const usable = (k) => groupsOf(found[k], k).filter((g) => ok(k, g));
   const runs = { is: usable('is')[0] ?? [] };
   const base = runs.is[0] ?? -1;
   for (const k of ['bs', 'cf']) {
